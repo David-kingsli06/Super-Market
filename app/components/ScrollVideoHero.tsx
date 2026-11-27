@@ -1,9 +1,27 @@
 "use client";
 
-import React, { useRef, useEffect, useState, useCallback } from "react";
+import React, { useRef, useEffect, useState } from "react";
 import { getFrameUrl, mapProgressToVideoFrame, TOTAL_FRAMES } from "../data/scenes";
 import SceneOverlay from "./SceneOverlay";
 import ScrollIndicator from "./ScrollIndicator";
+import { createFrameStore, getDecodeWindowSize } from "../../lib/frameStore";
+import { drawCover, fitCanvas } from "../../lib/canvas";
+
+// Time constant of the easing toward the scroll position, in seconds.
+const SMOOTHING_SECONDS = 0.15;
+// The auto tour covers the whole runway in this long.
+const TOUR_SECONDS = 30;
+
+// The three clips, in playback order. `getFrameUrl` numbers them 1 to TOTAL_FRAMES.
+const CLIPS = ["entering", "aisles", "checkout"].map((folder) => ({
+  folder,
+  frameCount: TOTAL_FRAMES / 3,
+}));
+
+const getClipFrameUrl = (folder: string, frameNumber: number) =>
+  getFrameUrl(
+    CLIPS.findIndex((clip) => clip.folder === folder) * (TOTAL_FRAMES / 3) + frameNumber
+  );
 
 interface ScrollVideoHeroProps {
   onProgressChange?: (progress: number) => void;
@@ -17,225 +35,142 @@ export default function ScrollVideoHero({ onProgressChange }: ScrollVideoHeroPro
   const [progress, setProgress] = useState<number>(0);
   const [isPlayingAuto, setIsPlayingAuto] = useState<boolean>(false);
 
-  // Cached frame images array in a ref to prevent re-renders
-  const imagesRef = useRef<(HTMLImageElement | null)[]>(new Array(TOTAL_FRAMES + 1).fill(null));
-  
-  // Interpolation targets for buttery-smooth motion (Emil Design Engineering)
-  const targetFrameRef = useRef<number>(1);
-  const currentRenderedFrameRef = useRef<number>(1);
-  const targetProgressRef = useRef<number>(0);
-  const currentRenderedProgressRef = useRef<number>(0);
-  const animationFrameIdRef = useRef<number | null>(null);
+  // Frame loading, canvas drawing and scroll playback
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d", { alpha: false });
+    if (!canvas || !ctx) return;
 
-  // Render an image onto the canvas with cover sizing
-  const renderImageToCanvas = useCallback(
-    (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, img: HTMLImageElement) => {
-      const cw = canvas.width;
-      const ch = canvas.height;
-      const iw = img.naturalWidth;
-      const ih = img.naturalHeight;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Zero-based frame for a scroll position.
+    const toFrame = (value: number) => mapProgressToVideoFrame(value) - 1;
 
-      if (!iw || !ih) return;
+    let targetFrame = 0;
+    let drawnBitmap: ImageBitmap | null = null;
+    let drawRequest = 0;
 
-      // object-fit: cover calculation
-      const hRatio = cw / iw;
-      const vRatio = ch / ih;
-      const ratio = Math.max(hRatio, vRatio);
+    const store = createFrameStore({
+      scenes: CLIPS,
+      getUrl: getClipFrameUrl,
+      windowSize: getDecodeWindowSize(),
+      // Decodes finish in bursts, so draw at most once per screen refresh.
+      onDecoded: () => {
+        if (drawRequest) return;
+        drawRequest = requestAnimationFrame(() => {
+          drawRequest = 0;
+          draw();
+        });
+      },
+      onProgress: () => {},
+    });
 
-      const centerShiftX = (cw - iw * ratio) / 2;
-      const centerShiftY = (ch - ih * ratio) / 2;
-
-      ctx.clearRect(0, 0, cw, ch);
-      ctx.drawImage(
-        img,
-        0,
-        0,
-        iw,
-        ih,
-        centerShiftX,
-        centerShiftY,
-        iw * ratio,
-        ih * ratio
-      );
-    },
-    []
-  );
-
-  // Draw frame onto canvas
-  const drawFrame = useCallback(
-    (frameIdx: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d", { alpha: false });
+    // Draws the best available frame, skipping repeat draws.
+    function draw() {
       if (!ctx) return;
-
-      const roundedIdx = Math.max(1, Math.min(TOTAL_FRAMES, Math.round(frameIdx)));
-      const img = imagesRef.current[roundedIdx];
-
-      if (img && img.complete && img.naturalWidth > 0) {
-        renderImageToCanvas(ctx, canvas, img);
-        return;
-      }
-
-      // Fallback nearest loaded neighbor
-      for (let offset = 1; offset < 35; offset++) {
-        const prev = imagesRef.current[Math.max(1, roundedIdx - offset)];
-        if (prev && prev.complete && prev.naturalWidth > 0) {
-          renderImageToCanvas(ctx, canvas, prev);
-          return;
-        }
-        const next = imagesRef.current[Math.min(TOTAL_FRAMES, roundedIdx + offset)];
-        if (next && next.complete && next.naturalWidth > 0) {
-          renderImageToCanvas(ctx, canvas, next);
-          return;
-        }
-      }
-    },
-    [renderImageToCanvas]
-  );
-
-  // High-performance image preloader
-  useEffect(() => {
-    let active = true;
-
-    const loadSingle = (index: number) => {
-      if (!active || imagesRef.current[index]) return;
-      const img = new Image();
-      img.src = getFrameUrl(index);
-      img.onload = () => {
-        if (!active) return;
-        imagesRef.current[index] = img;
-        if (index === 1 && currentRenderedFrameRef.current <= 1.5) {
-          drawFrame(1);
-        }
-      };
-    };
-
-    // Preload immediate opening frames
-    for (let i = 1; i <= 40; i++) {
-      loadSingle(i);
+      const nearest = store.getNearest(targetFrame);
+      if (!nearest || nearest.bitmap === drawnBitmap) return;
+      drawCover(ctx, nearest.bitmap);
+      drawnBitmap = nearest.bitmap;
     }
-    // Preload milestones
-    for (let i = 41; i <= TOTAL_FRAMES; i += 15) {
-      loadSingle(i);
-    }
-    // Background load remaining
-    let currentBatch = 41;
-    const interval = setInterval(() => {
-      if (!active) return;
-      const end = Math.min(TOTAL_FRAMES, currentBatch + 25);
-      for (let i = currentBatch; i <= end; i++) {
-        loadSingle(i);
-      }
-      currentBatch += 26;
-      if (currentBatch > TOTAL_FRAMES) {
-        clearInterval(interval);
-      }
-    }, 60);
 
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, [drawFrame]);
-
-  // Handle Canvas Resize
-  useEffect(() => {
-    const handleResize = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = window.innerWidth * dpr;
-      canvas.height = window.innerHeight * dpr;
-      drawFrame(currentRenderedFrameRef.current);
-    };
-
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [drawFrame]);
-
-  // Continuous physics animation loop for ultra-smooth frame interpolation (lerp)
-  useEffect(() => {
-    let isRunning = true;
-
-    const loop = () => {
-      if (!isRunning) return;
-
-      const currentF = currentRenderedFrameRef.current;
-      const targetF = targetFrameRef.current;
-      const diffF = targetF - currentF;
-
-      const currentP = currentRenderedProgressRef.current;
-      const targetP = targetProgressRef.current;
-      const diffP = targetP - currentP;
-
-      if (Math.abs(diffF) > 0.005) {
-        const nextF = currentF + diffF * 0.08;
-        currentRenderedFrameRef.current = nextF;
-        drawFrame(nextF);
-      }
-
-      if (Math.abs(diffP) > 0.0008) {
-        const nextP = currentP + diffP * 0.08;
-        currentRenderedProgressRef.current = nextP;
-        setProgress(nextP);
-        onProgressChange?.(nextP);
-      }
-
-      animationFrameIdRef.current = requestAnimationFrame(loop);
-    };
-
-    animationFrameIdRef.current = requestAnimationFrame(loop);
-
-    return () => {
-      isRunning = false;
-      if (animationFrameIdRef.current) {
-        cancelAnimationFrame(animationFrameIdRef.current);
-      }
-    };
-  }, [drawFrame, onProgressChange]);
-
-  // Scroll listener: mapped across a generous 1400vh runway
-  // giving ~200-240vh (up to 2 full viewport scrolls) per text stop
-  useEffect(() => {
-    const handleScroll = () => {
+    const readScroll = () => {
       const container = containerRef.current;
-      if (!container) return;
-
+      if (!container) return 0;
       const rect = container.getBoundingClientRect();
-      const totalScrollable = rect.height - window.innerHeight;
-      if (totalScrollable <= 0) return;
-
-      const currentScroll = -rect.top;
-      const rawProgress = Math.max(0, Math.min(1, currentScroll / totalScrollable));
-
-      targetProgressRef.current = rawProgress;
-      targetFrameRef.current = mapProgressToVideoFrame(rawProgress);
+      const scrollable = rect.height - window.innerHeight;
+      return scrollable > 0 ? Math.max(0, Math.min(1, -rect.top / scrollable)) : 0;
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
+    let target = readScroll();
+    let current = target;
+    let published = -1;
+    let loop = 0;
+    let lastTime = 0;
 
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+    const render = (settled: boolean) => {
+      const frame = toFrame(current);
+      if (frame !== targetFrame) {
+        targetFrame = frame;
+        store.setPlayhead(frame);
+      }
+      draw();
+      // Re-render the overlays only for a visible change, or to land exactly.
+      if (settled || Math.abs(current - published) > 0.0008) {
+        published = current;
+        setProgress(current);
+        onProgressChange?.(current);
+      }
+    };
+
+    // Ease toward the scroll position at the same speed on any refresh rate.
+    // The loop stops once it has caught up.
+    const tick = (time: number) => {
+      const elapsed = Math.min(0.1, lastTime ? (time - lastTime) / 1000 : 1 / 60);
+      lastTime = time;
+      const ease = reduceMotion ? 1 : 1 - Math.exp(-elapsed / SMOOTHING_SECONDS);
+      current += (target - current) * ease;
+      const settled = Math.abs(target - current) < 0.0002;
+      if (settled) current = target;
+      render(settled);
+      loop = settled ? 0 : requestAnimationFrame(tick);
+      if (settled) lastTime = 0;
+    };
+
+    const onScroll = () => {
+      target = readScroll();
+      if (!loop) loop = requestAnimationFrame(tick);
+    };
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (fitCanvas(canvas)) {
+        drawnBitmap = null; // resizing clears the canvas
+        draw();
+      }
+      onScroll();
+    });
+    resizeObserver.observe(canvas);
+    fitCanvas(canvas);
+    store.start();
+    // Start where the page already is, without animating from the top.
+    targetFrame = toFrame(current);
+    store.setPlayhead(targetFrame);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    loop = requestAnimationFrame(tick);
+
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      resizeObserver.disconnect();
+      cancelAnimationFrame(loop);
+      cancelAnimationFrame(drawRequest);
+      store.destroy();
+    };
+  }, [onProgressChange]);
 
   // Autoplay / Accessibility Reduced-Motion Support
   useEffect(() => {
-    let playInterval: NodeJS.Timeout;
-    if (isPlayingAuto) {
-      playInterval = setInterval(() => {
-        const container = containerRef.current;
-        if (!container) return;
-        const totalScrollable = container.offsetHeight - window.innerHeight;
-        const nextProgress = (targetProgressRef.current + 0.001) % 1;
-        window.scrollTo({
-          top: container.offsetTop + nextProgress * totalScrollable,
-          behavior: "auto",
-        });
-      }, 30);
-    }
-    return () => clearInterval(playInterval);
+    if (!isPlayingAuto) return;
+    let request = 0;
+    let lastTime = 0;
+    // Kept separately because the browser may round the real scroll position.
+    let position = window.scrollY;
+
+    const step = (time: number) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const scrollable = container.offsetHeight - window.innerHeight;
+      const elapsed = Math.min(0.1, lastTime ? (time - lastTime) / 1000 : 0);
+      lastTime = time;
+      // Carry on from wherever the visitor has scrolled to.
+      if (Math.abs(window.scrollY - position) > 2) position = window.scrollY;
+      position += (scrollable * elapsed) / TOUR_SECONDS;
+      if (position >= container.offsetTop + scrollable) position = container.offsetTop;
+      // "instant" overrides the page's smooth scrolling, which would fight the tour.
+      window.scrollTo({ top: position, behavior: "instant" });
+      request = requestAnimationFrame(step);
+    };
+
+    request = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(request);
   }, [isPlayingAuto]);
 
   return (
@@ -250,7 +185,7 @@ export default function ScrollVideoHero({ onProgressChange }: ScrollVideoHeroPro
         {/* Cinematic Canvas Video Surface with GPU composition */}
         <canvas
           ref={canvasRef}
-          className="w-full h-full block object-cover filter contrast-[1.03] brightness-[0.98] transform-gpu will-change-transform"
+          className="w-full h-full block"
         />
 
         {/* Subtle Ambient Vignette & Cinema Overlays */}
@@ -272,7 +207,7 @@ export default function ScrollVideoHero({ onProgressChange }: ScrollVideoHeroPro
         <div className="fixed bottom-10 right-6 sm:right-10 z-30 pointer-events-auto">
           <button
             onClick={() => setIsPlayingAuto(!isPlayingAuto)}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[10px] uppercase font-mono tracking-widest text-neutral-300 hover:text-white hover:bg-black/70 transition-all shadow-xl"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/75 border border-white/15 text-[10px] uppercase font-mono tracking-widest text-neutral-300 hover:text-white hover:bg-black/90 transition-colors shadow-xl"
             title={isPlayingAuto ? "Pause Auto-Tour" : "Auto-Play Tour"}
             aria-label={isPlayingAuto ? "Pause Automatic Walkthrough" : "Start Automatic Walkthrough"}
           >

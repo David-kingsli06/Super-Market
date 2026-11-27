@@ -18,7 +18,7 @@ export default function ScrollIndicator({ progress }: ScrollIndicatorProps) {
       style={{ opacity }}
       className="fixed bottom-10 left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-opacity duration-300 flex flex-col items-center gap-2 select-none"
     >
-      <div className="backdrop-blur-md bg-black/40 border border-white/10 px-4 py-2 rounded-full flex items-center gap-2.5 shadow-lg">
+      <div className="bg-black/70 border border-white/10 px-4 py-2 rounded-full flex items-center gap-2.5 shadow-lg">
         <span className="text-[11px] uppercase tracking-[0.28em] font-medium text-neutral-200">
           Scroll To Explore
         </span>

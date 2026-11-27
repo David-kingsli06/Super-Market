@@ -77,14 +77,13 @@ export default function SceneOverlay({ progress, onExploreClick }: SceneOverlayP
               style={{
                 opacity,
                 transform: `translate3d(0, ${translateY}px, 0)`,
-                filter: `blur(${blur}px)`,
-                transition: "filter 0.2s ease-out, opacity 0.2s ease-out",
+                filter: blur > 0.05 ? `blur(${blur}px)` : undefined,
               }}
               className={`absolute top-1/2 -translate-y-1/2 w-full flex flex-col ${alignClass} select-none`}
             >
               {/* Scene Eyebrow / Tag */}
               <div className="flex items-center gap-3 mb-3">
-                <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.25em] bg-black/60 text-emerald-300 border border-emerald-500/30 backdrop-blur-md shadow-md">
+                <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-[10px] sm:text-[11px] font-mono uppercase tracking-[0.25em] bg-black/80 text-emerald-300 border border-emerald-500/30 shadow-md">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   {scene.eyebrow}
                 </span>
@@ -104,7 +103,7 @@ export default function SceneOverlay({ progress, onExploreClick }: SceneOverlayP
               </p>
 
               {/* Supporting Editorial Description with protective backdrop */}
-              <div className="mt-3 p-3.5 sm:p-4 rounded-2xl bg-black/50 backdrop-blur-md border border-white/10 max-w-md shadow-lg">
+              <div className="mt-3 p-3.5 sm:p-4 rounded-2xl bg-black/70 border border-white/10 max-w-md shadow-lg">
                 <p className="text-xs sm:text-sm text-neutral-200 leading-relaxed font-light">
                   {scene.description}
                 </p>
@@ -124,7 +123,7 @@ export default function SceneOverlay({ progress, onExploreClick }: SceneOverlayP
                   {scene.badges.map((b, i) => (
                     <span
                       key={i}
-                      className="text-[10px] tracking-wider uppercase font-medium px-2.5 py-1 rounded-md bg-black/50 backdrop-blur-md border border-white/15 text-neutral-200 shadow"
+                      className="text-[10px] tracking-wider uppercase font-medium px-2.5 py-1 rounded-md bg-black/70 border border-white/15 text-neutral-200 shadow"
                     >
                       {b}
                     </span>
@@ -159,7 +158,7 @@ export default function SceneOverlay({ progress, onExploreClick }: SceneOverlayP
             opacity: Math.min(1, (progress - 0.88) / 0.08),
             transform: `translate3d(0, ${(1 - Math.min(1, (progress - 0.88) / 0.08)) * 20}px, 0)`,
           }}
-          className="pointer-events-auto max-w-xl mx-auto text-center backdrop-blur-xl bg-black/70 border border-white/15 p-6 sm:p-8 rounded-3xl shadow-2xl mb-8"
+          className="pointer-events-auto max-w-xl mx-auto text-center bg-black/85 border border-white/15 p-6 sm:p-8 rounded-3xl shadow-2xl mb-8"
         >
           <span className="text-[10px] font-mono tracking-[0.3em] uppercase text-emerald-400 block mb-2">
             Journey Completed • Welcome Inside
