@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 
 const DEPARTMENTS = [
   {
@@ -84,8 +84,6 @@ const DEPARTMENTS = [
 ];
 
 export default function DepartmentSection() {
-  const [activeTab, setActiveTab] = useState<string>("all");
-  const [selectedDept, setSelectedDept] = useState<number>(0);
 
   return (
     <section id="departments" className="relative py-28 sm:py-36 bg-[#0e1110] text-[#f4f4f0] overflow-hidden">
@@ -116,13 +114,11 @@ export default function DepartmentSection() {
 
         {/* Department Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {DEPARTMENTS.map((dept, index) => {
-            const isHighlighted = selectedDept === index;
+          {DEPARTMENTS.map((dept) => {
             return (
               <div
                 key={dept.id}
-                onClick={() => setSelectedDept(index)}
-                className={`group relative p-8 rounded-3xl backdrop-blur-md bg-gradient-to-b ${dept.color} border ${dept.border} hover:border-white/30 transition-all duration-300 flex flex-col justify-between cursor-pointer`}
+                className={`group relative p-8 rounded-3xl backdrop-blur-md bg-gradient-to-b ${dept.color} border ${dept.border} hover:border-white/30 transition-all duration-300 flex flex-col justify-between`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-4">

@@ -58,7 +58,7 @@ export default function StoreExperience() {
 
         {/* 4-Step Cinematic Timeline */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 relative">
-          {STEPS.map((step, idx) => (
+          {STEPS.map((step) => (
             <div
               key={step.step}
               className="relative p-6 sm:p-8 rounded-2xl bg-white/[0.02] border border-white/10 hover:border-emerald-500/30 transition-all duration-300 flex flex-col justify-between"

@@ -8,7 +8,6 @@ interface ScrollIndicatorProps {
 
 export default function ScrollIndicator({ progress }: ScrollIndicatorProps) {
   // Fade out quickly as user starts scrolling (> 0.04)
-  const isVisible = progress < 0.04;
   const opacity = Math.max(0, 1 - progress * 25);
 
   if (opacity <= 0.01) return null;

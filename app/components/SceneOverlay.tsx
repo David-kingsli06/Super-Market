@@ -8,7 +8,7 @@ interface SceneOverlayProps {
   onExploreClick?: () => void;
 }
 
-export default function SceneOverlay({ progress, onExploreClick }: SceneOverlayProps) {
+export default function SceneOverlay({ progress }: SceneOverlayProps) {
   return (
     <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-6 sm:p-12 md:p-16 lg:p-20">
       {/* Top spacer for navigation */}
